@@ -1,0 +1,217 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../providers/chat_provider.dart';
+import '../providers/theme_provider.dart';
+import '../utils/constants.dart';
+import '../widgets/chat_bubble.dart';
+import '../widgets/session_list_tile.dart';
+import 'about_screen.dart';
+
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key});
+
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chatState = ref.watch(chatProvider);
+    final chatNotifier = ref.read(chatProvider.notifier);
+    final isDarkMode = ref.watch(themeProvider);
+
+    if (chatState.showDisclaimer) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _showDisclaimerDialog(chatNotifier);
+      });
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(AppConstants.appName),
+        actions: [
+          IconButton(
+            tooltip: 'Toggle theme',
+            onPressed: () => ref.read(themeProvider.notifier).toggleTheme(),
+            icon: Icon(isDarkMode ? Icons.light_mode : Icons.dark_mode),
+          ),
+        ],
+      ),
+      drawer: Drawer(
+        child: SafeArea(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.add_comment_outlined),
+                title: const Text('New Chat'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await chatNotifier.newChat();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: const Text('About'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const AboutScreen()),
+                  );
+                },
+              ),
+              const Divider(),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: chatState.sessions.length,
+                  itemBuilder: (context, index) {
+                    final session = chatState.sessions[index];
+                    return Dismissible(
+                      key: ValueKey(session.id),
+                      direction: DismissDirection.endToStart,
+                      confirmDismiss: (_) => _confirmDelete(context),
+                      onDismissed: (_) => chatNotifier.deleteSession(session.id),
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 18),
+                        color: Colors.redAccent,
+                        child: const Icon(Icons.delete, color: Colors.white),
+                      ),
+                      child: SessionListTile(
+                        session: session,
+                        isActive: session.id == chatState.activeSessionId,
+                        onTap: () async {
+                          Navigator.pop(context);
+                          await chatNotifier.selectSession(session.id);
+                        },
+                        onDelete: () async {
+                          final ok = await _confirmDelete(context);
+                          if (ok) {
+                            await chatNotifier.deleteSession(session.id);
+                          }
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      body: Column(
+        children: [
+          if (chatState.isModelLoading) const LinearProgressIndicator(),
+          if (chatState.error != null)
+            MaterialBanner(
+              content: Text(chatState.error!),
+              actions: [
+                TextButton(
+                  onPressed: () => chatNotifier.stopGenerating(),
+                  child: const Text('Dismiss'),
+                ),
+              ],
+            ),
+          Expanded(
+            child: ListView.builder(
+              reverse: true,
+              padding: const EdgeInsets.all(12),
+              itemCount: chatState.messages.length,
+              itemBuilder: (context, index) {
+                final message = chatState.messages[chatState.messages.length - 1 - index];
+                return ChatBubble(message: message);
+              },
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(chatNotifier),
+                      decoration: const InputDecoration(
+                        hintText: 'Type a message...',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  chatState.isGenerating
+                      ? OutlinedButton(
+                          onPressed: chatNotifier.stopGenerating,
+                          child: const Text('Stop'),
+                        )
+                      : FilledButton(
+                          onPressed: () => _send(chatNotifier),
+                          child: const Icon(Icons.send),
+                        ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _send(ChatNotifier chatNotifier) async {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    _controller.clear();
+    await chatNotifier.sendMessage(text);
+  }
+
+  Future<void> _showDisclaimerDialog(ChatNotifier chatNotifier) async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Privacy Notice'),
+          content: const Text('Your conversations are stored only on this device.'),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Understood'),
+            ),
+          ],
+        );
+      },
+    );
+    await chatNotifier.acknowledgeDisclaimer();
+  }
+
+  Future<bool> _confirmDelete(BuildContext context) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete chat session?'),
+          content: const Text('This chat history will be removed from this device.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+          ],
+        );
+      },
+    );
+    return result ?? false;
+  }
+}
