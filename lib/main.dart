@@ -26,7 +26,7 @@ class OfflineChatApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isDarkMode = ref.watch(themeProvider);
+    final themeState = ref.watch(themeProvider);
     final modelState = ref.watch(modelManagerProvider);
 
     ref.listen<ModelManagerState>(modelManagerProvider, (prev, next) {
@@ -39,9 +39,9 @@ class OfflineChatApp extends ConsumerWidget {
     return MaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
-      themeMode: isDarkMode ? ThemeMode.dark : ThemeMode.light,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
+      themeMode: themeState.isDark ? ThemeMode.dark : ThemeMode.light,
+      theme: AppTheme.light(themeState.lightPalette),
+      darkTheme: AppTheme.dark(themeState.darkPalette),
       home: modelState.isInitializing
           ? const SplashScreen()
           : modelState.activeModel == null

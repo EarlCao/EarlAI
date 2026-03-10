@@ -22,12 +22,14 @@ class DownloadProgressState {
     this.status = DownloadStatus.idle,
     this.progress = 0,
     this.speedMBps = 0,
+    this.isPaused = false,
     this.error,
   });
 
   final DownloadStatus status;
   final double progress;
   final double speedMBps;
+  final bool isPaused;
   final String? error;
 }
 
@@ -88,14 +90,16 @@ class ModelManagerNotifier extends StateNotifier<ModelManagerState> {
       final appBox = Hive.box(AppConstants.appBox);
       final stored = modelsBox.values.map(LlmModel.fromMap).toList();
       final byId = {for (final m in stored) m.id: m};
-      final merged = _curatedModels.map((m) {
+      final merged = await Future.wait(_curatedModels.map((m) async {
         final s = byId[m.id];
         if (s == null) return m;
+        final path = s.localPath;
+        final ok = path != null && await FileUtils.fileLooksValid(path);
         return m.copyWith(
-          localPath: s.localPath,
-          downloadedAt: s.downloadedAt,
+          localPath: ok ? path : null,
+          downloadedAt: ok ? s.downloadedAt : null,
         );
-      }).toList();
+      }));
 
       final activeId = appBox.get(AppConstants.activeModelKey) as String?;
       state = state.copyWith(
@@ -113,18 +117,24 @@ class ModelManagerNotifier extends StateNotifier<ModelManagerState> {
 
   Future<void> downloadModel(LlmModel model) async {
     if (_cancelTokens.containsKey(model.id)) return;
-    final dir = await FileUtils.modelDirPath();
-    final savePath = '$dir/${model.fileName}';
-
-    final cancelToken = CancelToken();
-    _cancelTokens[model.id] = cancelToken;
-    _setProgress(model.id, const DownloadProgressState(status: DownloadStatus.downloading));
-
     try {
+      final dir = await FileUtils.modelDirPath();
+      final savePath = '$dir/${model.fileName}';
+      final existingBytes =
+          await File(savePath).exists() ? await File(savePath).length() : 0;
+
+      final cancelToken = CancelToken();
+      _cancelTokens[model.id] = cancelToken;
+      _setProgress(
+        model.id,
+        const DownloadProgressState(status: DownloadStatus.downloading, isPaused: false),
+      );
+
       await for (final update in _downloadService.downloadFile(
         url: model.url,
         savePath: savePath,
         cancelToken: cancelToken,
+        resumeFromBytes: existingBytes,
       )) {
         _setProgress(
           model.id,
@@ -132,6 +142,7 @@ class ModelManagerNotifier extends StateNotifier<ModelManagerState> {
             status: update.isDone ? DownloadStatus.downloaded : DownloadStatus.downloading,
             progress: update.progress,
             speedMBps: update.speedMBps,
+            isPaused: false,
           ),
         );
       }
@@ -148,12 +159,14 @@ class ModelManagerNotifier extends StateNotifier<ModelManagerState> {
       _replaceModel(updated);
       await _persistModel(updated);
     } catch (e) {
+      final isCancel = e.toString().contains('canceled');
       _setProgress(
         model.id,
         DownloadProgressState(
-          status: DownloadStatus.failed,
+          status: isCancel ? DownloadStatus.canceled : DownloadStatus.failed,
           progress: 0,
           speedMBps: 0,
+          isPaused: isCancel,
           error: e.toString(),
         ),
       );
@@ -166,6 +179,22 @@ class ModelManagerNotifier extends StateNotifier<ModelManagerState> {
   void cancelDownload(String modelId) {
     _cancelTokens[modelId]?.cancel();
     _cancelTokens.remove(modelId);
+    final current = state.downloadProgress[modelId];
+    if (current != null) {
+      _setProgress(
+        modelId,
+        DownloadProgressState(
+          status: DownloadStatus.canceled,
+          progress: current.progress,
+          speedMBps: 0,
+          isPaused: true,
+        ),
+      );
+    }
+  }
+
+  Future<void> resumeDownload(LlmModel model) async {
+    await downloadModel(model);
   }
 
   Future<void> deleteModel(LlmModel model) async {
@@ -214,6 +243,7 @@ class ModelManagerNotifier extends StateNotifier<ModelManagerState> {
   Future<void> _persistModel(LlmModel model) async {
     await Hive.box<Map>(AppConstants.modelsBox).put(model.id, model.toMap());
   }
+
 }
 
 const List<LlmModel> _curatedModels = [

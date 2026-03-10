@@ -28,10 +28,11 @@ class DownloadService {
     required String url,
     required String savePath,
     required CancelToken cancelToken,
+    int resumeFromBytes = 0,
   }) {
     final controller = StreamController<DownloadUpdate>();
     final stopwatch = Stopwatch()..start();
-    int lastBytes = 0;
+    int lastBytes = resumeFromBytes;
     int lastMs = 0;
 
     Future<void>(() async {
@@ -42,21 +43,28 @@ class DownloadService {
         await _dio.download(
           url,
           savePath,
+          options: Options(
+            headers: resumeFromBytes > 0 ? {'range': 'bytes=$resumeFromBytes-'} : null,
+          ),
           cancelToken: cancelToken,
-          deleteOnError: true,
+          deleteOnError: false,
+          fileAccessMode:
+              resumeFromBytes > 0 ? FileAccessMode.append : FileAccessMode.write,
           onReceiveProgress: (received, total) {
             final elapsedMs = stopwatch.elapsedMilliseconds;
-            final deltaBytes = received - lastBytes;
+            final adjustedReceived = received + resumeFromBytes;
+            final adjustedTotal = total > 0 ? total + resumeFromBytes : total;
+            final deltaBytes = adjustedReceived - lastBytes;
             final deltaMs = (elapsedMs - lastMs).clamp(1, 1 << 30);
             final speed = (deltaBytes / deltaMs) * 1000 / (1024 * 1024);
-            lastBytes = received;
+            lastBytes = adjustedReceived;
             lastMs = elapsedMs;
 
             controller.add(
               DownloadUpdate(
-                receivedBytes: received,
-                totalBytes: total,
-                progress: total > 0 ? received / total : 0,
+                receivedBytes: adjustedReceived,
+                totalBytes: adjustedTotal,
+                progress: adjustedTotal > 0 ? adjustedReceived / adjustedTotal : 0,
                 speedMBps: speed,
               ),
             );
@@ -74,7 +82,7 @@ class DownloadService {
         );
       } on DioException catch (e) {
         if (CancelToken.isCancel(e)) {
-          controller.addError('Download canceled');
+          controller.addError('Download paused');
         } else {
           controller.addError(e.message ?? 'Download failed');
         }

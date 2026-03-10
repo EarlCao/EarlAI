@@ -1,8 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-sdk android:minSdkVersion="23" />
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:label="earlai"
-        android:name="${applicationName}"
+        android:label="EarlAI Offline"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

@@ -191,5 +191,9 @@ String sanitizeModelText(String raw) {
       .replaceAll('</s>', '')
       .replaceAll('assistant:', '')
       .replaceAll('user:', '');
+  text = text.replaceAll(
+    'You are EarlAI, an offline assistant. Answer directly and do not include role tags.',
+    '',
+  );
   return text.trimLeft();
 }

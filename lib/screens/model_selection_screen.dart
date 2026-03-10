@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/model_provider.dart';
 import '../widgets/download_progress_widget.dart';
+import '../widgets/app_logo.dart';
+import 'about_screen.dart';
 import 'chat_screen.dart';
 
 class ModelSelectionScreen extends ConsumerWidget {
@@ -14,9 +16,34 @@ class ModelSelectionScreen extends ConsumerWidget {
     final notifier = ref.read(modelManagerProvider.notifier);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Choose Model')),
+      appBar: AppBar(
+        title: const Text('Choose Model'),
+        actions: [
+          IconButton(
+            tooltip: 'About',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const AboutScreen(),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
       body: Column(
         children: [
+          const SizedBox(height: 12),
+          const AppLogo(size: 48),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              'We download the model once so EarlAI can run fully offline. '
+              'After download, no internet is required and your data stays on this device.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ),
           if (state.errorMessage != null)
             Padding(
               padding: const EdgeInsets.all(12),
@@ -74,7 +101,7 @@ class ModelSelectionScreen extends ConsumerWidget {
                         const SizedBox(height: 10),
                         Row(
                           children: [
-                            if (!model.isDownloaded && !isDownloading)
+                            if (!model.isDownloaded && !isDownloading && !progress.isPaused)
                               FilledButton(
                                 onPressed: () => notifier.downloadModel(model),
                                 child: const Text('Download'),
@@ -82,7 +109,12 @@ class ModelSelectionScreen extends ConsumerWidget {
                             if (isDownloading)
                               OutlinedButton(
                                 onPressed: () => notifier.cancelDownload(model.id),
-                                child: const Text('Cancel'),
+                                child: const Text('Pause'),
+                              ),
+                            if (progress.isPaused && !model.isDownloaded)
+                              FilledButton(
+                                onPressed: () => notifier.resumeDownload(model),
+                                child: const Text('Resume'),
                               ),
                             if (model.isDownloaded) ...[
                               FilledButton(

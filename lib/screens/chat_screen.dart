@@ -9,6 +9,7 @@ import '../widgets/chat_bubble.dart';
 import '../widgets/session_list_tile.dart';
 import 'about_screen.dart';
 import 'model_selection_screen.dart';
+import 'theme_settings_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
@@ -30,7 +31,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     final chatState = ref.watch(chatProvider);
     final chatNotifier = ref.read(chatProvider.notifier);
-    final isDarkMode = ref.watch(themeProvider);
+    final themeState = ref.watch(themeProvider);
     final modelState = ref.watch(modelManagerProvider);
     final modelNotifier = ref.read(modelManagerProvider.notifier);
 
@@ -42,13 +43,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
 
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         title: const Text(AppConstants.appName),
         actions: [
           IconButton(
             tooltip: 'Toggle theme',
             onPressed: () => ref.read(themeProvider.notifier).toggleTheme(),
-            icon: Icon(isDarkMode ? Icons.light_mode : Icons.dark_mode),
+            icon: Icon(themeState.isDark ? Icons.light_mode : Icons.dark_mode),
           ),
           IconButton(
             tooltip: 'Switch model',
@@ -99,6 +101,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   Navigator.pop(context);
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(builder: (_) => const AboutScreen()),
+                  );
+                },
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('Theme Colors'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ThemeSettingsScreen(),
+                    ),
                   );
                 },
               ),
@@ -157,48 +172,68 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Expanded(
             child: ListView.builder(
               reverse: true,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.all(12),
-              itemCount: chatState.messages.length,
+              itemCount: chatState.messages.length + (chatState.isGenerating ? 1 : 0),
               itemBuilder: (context, index) {
-                final message = chatState.messages[chatState.messages.length - 1 - index];
+                if (chatState.isGenerating && index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'EarlAI is typing...',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  );
+                }
+                final offset = chatState.isGenerating ? 1 : 0;
+                final message = chatState.messages[
+                    chatState.messages.length - 1 - (index - offset)];
                 return ChatBubble(message: message);
               },
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(chatNotifier),
-                      decoration: const InputDecoration(
-                        hintText: 'Type a message...',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  chatState.isGenerating
-                      ? OutlinedButton(
-                          onPressed: chatNotifier.stopGenerating,
-                          child: const Text('Stop'),
-                        )
-                      : FilledButton(
-                          onPressed: () => _send(chatNotifier),
-                          child: const Icon(Icons.send),
-                        ),
-                ],
-              ),
-            ),
-          ),
         ],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: AnimatedPadding(
+          duration: const Duration(milliseconds: 150),
+          padding: EdgeInsets.only(
+            left: 12,
+            right: 12,
+            bottom: MediaQuery.of(context).viewInsets.bottom + 12,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _send(chatNotifier),
+                  decoration: const InputDecoration(
+                    hintText: 'Type a message...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              chatState.isGenerating
+                  ? OutlinedButton(
+                      onPressed: chatNotifier.stopGenerating,
+                      child: const Text('Stop'),
+                    )
+                  : FilledButton(
+                      onPressed: () => _send(chatNotifier),
+                      child: const Icon(Icons.send),
+                    ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -276,7 +311,7 @@ class _ModelSwitcherSheet extends StatelessWidget {
                 final selected = model.id == modelState.activeModelId;
                 return ListTile(
                   title: Text(model.name),
-                  subtitle: Text('${model.quantization} • ${model.prettySizeGb}'),
+                  subtitle: Text('${model.quantization} - ${model.prettySizeGb}'),
                   trailing: selected ? const Icon(Icons.check_circle) : null,
                   onTap: () => onSelect(model.id),
                 );
@@ -287,3 +322,4 @@ class _ModelSwitcherSheet extends StatelessWidget {
     );
   }
 }
+
