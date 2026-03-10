@@ -3,6 +3,8 @@ import 'dart:isolate';
 
 import 'package:fllama/fllama.dart';
 
+import '../models/chat_message.dart';
+
 class InferenceService {
   final Fllama? _fllama = Fllama.instance();
   StreamSubscription<Map<Object?, dynamic>>? _tokenSub;
@@ -25,7 +27,7 @@ class InferenceService {
     final context = await _fllama?.initContext(
       modelPath,
       nCtx: 2048,
-      nBatch: 512,
+      nBatch: 256,
       nThreads: 4,
       emitLoadProgress: true,
     );
@@ -57,8 +59,7 @@ class InferenceService {
   }
 
   Stream<String> streamCompletion({
-    required String prompt,
-    required List<String> history,
+    required List<ChatMessage> messages,
   }) {
     final contextId = _contextId;
     if (contextId == null) {
@@ -73,7 +74,7 @@ class InferenceService {
 
     final controller = StreamController<String>();
     final conversationFuture = Isolate.run<String>(() {
-      return buildConversationPrompt(history: history, prompt: prompt);
+      return buildConversationPrompt(messages: messages);
     });
     final outputBuffer = StringBuffer();
 
@@ -86,10 +87,11 @@ class InferenceService {
 
       final result = event['result'];
       if (result is Map) {
-        final token = result['token']?.toString() ??
+        final rawToken = result['token']?.toString() ??
             result['content']?.toString() ??
             result['text']?.toString();
-        if (token != null && token.isNotEmpty) {
+        final token = sanitizeModelText(rawToken ?? '');
+        if (token.isNotEmpty) {
           outputBuffer.write(token);
           controller.add(token);
         }
@@ -102,17 +104,21 @@ class InferenceService {
         final res = await _fllama?.completion(
           contextId,
           prompt: conversation,
-          nPredict: 512,
+          nPredict: 256,
           temperature: 0.7,
           topP: 0.9,
+          topK: 40,
+          penaltyRepeat: 1.05,
+          stop: const ['</s>'],
           emitRealtimeCompletion: true,
         );
         if (outputBuffer.isEmpty && res != null) {
           final text = res['text']?.toString() ??
               res['content']?.toString() ??
               res['result']?.toString();
-          if (text != null && text.isNotEmpty) {
-            controller.add(text);
+          final clean = sanitizeModelText(text ?? '');
+          if (clean.isNotEmpty) {
+            controller.add(clean);
           }
         }
       } catch (e) {
@@ -134,14 +140,56 @@ class InferenceService {
 }
 
 String buildConversationPrompt({
-  required List<String> history,
-  required String prompt,
+  required List<ChatMessage> messages,
 }) {
+  const systemPrompt =
+      'You are EarlAI, an offline assistant. Answer directly and do not include role tags.';
+  final cleaned = <ChatMessage>[
+    for (final m in messages)
+      if (m.content.trim().isNotEmpty) m,
+  ];
+  return _formatLlama2Chat(systemPrompt, cleaned);
+}
+
+String _formatLlama2Chat(String systemPrompt, List<ChatMessage> messages) {
   final b = StringBuffer();
-  for (final line in history.take(10)) {
-    b.writeln(line);
+  b.write('<s>[INST] <<SYS>>\n');
+  b.write(systemPrompt);
+  b.write('\n<</SYS>>\n\n');
+
+  for (var i = 0; i < messages.length; i++) {
+    final m = messages[i];
+    if (m.role == ChatRole.user) {
+      b.write(m.content.trim());
+      b.write(' [/INST]');
+    } else {
+      b.write(' ');
+      b.write(m.content.trim());
+      b.write(' </s><s>[INST] ');
+    }
   }
-  b.writeln('user: $prompt');
-  b.write('assistant:');
+
+  if (messages.isEmpty || messages.last.role == ChatRole.user) {
+    // Ensure assistant turn is expected.
+    b.write(' [/INST]');
+  }
   return b.toString();
+}
+
+String sanitizeModelText(String raw) {
+  var text = raw;
+  if (text.isEmpty) return '';
+  text = text
+      .replaceAll('<s>', '')
+      .replaceAll('[INST]', '')
+      .replaceAll('[/INST]', '')
+      .replaceAll('<<SYS>>', '')
+      .replaceAll('<</SYS>>', '')
+      .replaceAll('<|system|>', '')
+      .replaceAll('<|assistant|>', '')
+      .replaceAll('<|user|>', '')
+      .replaceAll('</s>', '')
+      .replaceAll('assistant:', '')
+      .replaceAll('user:', '');
+  return text.trimLeft();
 }

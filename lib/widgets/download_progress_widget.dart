@@ -13,16 +13,14 @@ class DownloadProgressWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
-      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LinearProgressIndicator(value: progress, minHeight: 10),
-        const SizedBox(height: 12),
+        LinearProgressIndicator(value: progress),
+        const SizedBox(height: 6),
         Text(
-          'Downloading... ${(progress * 100).toStringAsFixed(0)}%',
-          style: Theme.of(context).textTheme.titleMedium,
+          '${(progress * 100).toStringAsFixed(0)}% • ${speedMBps.toStringAsFixed(2)} MB/s',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
-        const SizedBox(height: 4),
-        Text('${speedMBps.toStringAsFixed(2)} MB/s'),
       ],
     );
   }

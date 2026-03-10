@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/chat_provider.dart';
+import '../providers/model_provider.dart';
 import '../providers/theme_provider.dart';
 import '../utils/constants.dart';
 import '../widgets/chat_bubble.dart';
 import '../widgets/session_list_tile.dart';
 import 'about_screen.dart';
+import 'model_selection_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
@@ -29,6 +31,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final chatState = ref.watch(chatProvider);
     final chatNotifier = ref.read(chatProvider.notifier);
     final isDarkMode = ref.watch(themeProvider);
+    final modelState = ref.watch(modelManagerProvider);
+    final modelNotifier = ref.read(modelManagerProvider.notifier);
 
     if (chatState.showDisclaimer) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -46,6 +50,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             onPressed: () => ref.read(themeProvider.notifier).toggleTheme(),
             icon: Icon(isDarkMode ? Icons.light_mode : Icons.dark_mode),
           ),
+          IconButton(
+            tooltip: 'Switch model',
+            onPressed: () {
+              showModalBottomSheet<void>(
+                context: context,
+                builder: (_) => _ModelSwitcherSheet(
+                  modelState: modelState,
+                  onSelect: (id) async {
+                    await modelNotifier.setActiveModel(id);
+                    if (context.mounted) Navigator.pop(context);
+                  },
+                ),
+              );
+            },
+            icon: const Icon(Icons.swap_horiz),
+          ),
         ],
       ),
       drawer: Drawer(
@@ -58,6 +78,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 onTap: () async {
                   Navigator.pop(context);
                   await chatNotifier.newChat();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.memory),
+                title: const Text('Manage Models'),
+                onTap: () {
+                  Navigator.pop(context);
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ModelSelectionScreen(),
+                    ),
+                  );
                 },
               ),
               ListTile(
@@ -213,5 +245,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       },
     );
     return result ?? false;
+  }
+}
+
+class _ModelSwitcherSheet extends StatelessWidget {
+  const _ModelSwitcherSheet({
+    required this.modelState,
+    required this.onSelect,
+  });
+
+  final ModelManagerState modelState;
+  final Future<void> Function(String modelId) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final downloaded = modelState.downloadedModels;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Switch Model', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            if (downloaded.isEmpty)
+              const Text('No downloaded models yet.')
+            else
+              ...downloaded.map((model) {
+                final selected = model.id == modelState.activeModelId;
+                return ListTile(
+                  title: Text(model.name),
+                  subtitle: Text('${model.quantization} • ${model.prettySizeGb}'),
+                  trailing: selected ? const Icon(Icons.check_circle) : null,
+                  onTap: () => onSelect(model.id),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
   }
 }

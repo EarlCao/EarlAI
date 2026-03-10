@@ -9,7 +9,6 @@ import '../models/chat_session.dart';
 import '../services/chat_history_service.dart';
 import '../services/inference_service.dart';
 import '../utils/constants.dart';
-import '../utils/file_utils.dart';
 
 final chatHistoryServiceProvider = Provider<ChatHistoryService>((ref) {
   return ChatHistoryService();
@@ -30,7 +29,7 @@ class ChatState {
   const ChatState({
     this.sessions = const [],
     this.activeSessionId,
-    this.isModelLoading = true,
+    this.isModelLoading = false,
     this.isGenerating = false,
     this.showDisclaimer = false,
     this.error,
@@ -89,9 +88,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   Future<void> initialize() async {
     try {
-      final modelPath = await FileUtils.modelFilePath();
-      await _inferenceService.loadModel(modelPath);
-
       var all = await _historyService.getSessions();
       var active = all.isNotEmpty ? all.first : await _createSession();
       if (active.messages.isEmpty) {
@@ -109,13 +105,24 @@ class ChatNotifier extends StateNotifier<ChatState> {
       state = state.copyWith(
         sessions: all.isNotEmpty ? all : [active],
         activeSessionId: active.id,
-        isModelLoading: false,
         showDisclaimer: showDisclaimer,
       );
     } catch (e) {
       state = state.copyWith(
-        isModelLoading: false,
         error: 'Failed to initialize chat: $e',
+      );
+    }
+  }
+
+  Future<void> setActiveModelPath(String path) async {
+    state = state.copyWith(isModelLoading: true);
+    try {
+      await _inferenceService.loadModel(path);
+      state = state.copyWith(isModelLoading: false);
+    } catch (e) {
+      state = state.copyWith(
+        isModelLoading: false,
+        error: 'Failed to load model: $e',
       );
     }
   }
@@ -182,13 +189,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
     await _saveUpdatedSession(updatedSession);
     state = state.copyWith(isGenerating: true, clearError: true);
 
-    final history = updatedSession.messages
-        .where((m) => m.content.trim().isNotEmpty)
-        .map((m) => '${m.role.name}: ${m.content}')
-        .toList();
-
     _streamSub = _inferenceService
-        .streamCompletion(prompt: userMessage.content, history: history)
+        .streamCompletion(messages: updatedSession.messages)
         .listen(
           _appendAssistantToken,
           onDone: () => state = state.copyWith(isGenerating: false),

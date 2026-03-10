@@ -3,17 +3,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import 'app/app_theme.dart';
-import 'providers/download_provider.dart';
+import 'providers/chat_provider.dart';
+import 'providers/model_provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/chat_screen.dart';
-import 'screens/download_screen.dart';
+import 'screens/model_selection_screen.dart';
 import 'screens/splash_screen.dart';
 import 'utils/constants.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Hive.initFlutter();
-  await Hive.openBox('app_box');
+  await Hive.openBox(AppConstants.appBox);
+  await Hive.openBox<Map>(AppConstants.modelsBox);
   await Hive.openBox<Map>(AppConstants.sessionsBox);
 
   runApp(const ProviderScope(child: OfflineChatApp()));
@@ -25,7 +27,14 @@ class OfflineChatApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDarkMode = ref.watch(themeProvider);
-    final downloadState = ref.watch(downloadProvider);
+    final modelState = ref.watch(modelManagerProvider);
+
+    ref.listen<ModelManagerState>(modelManagerProvider, (prev, next) {
+      final model = next.activeModel;
+      if (model != null && model.localPath != null) {
+        ref.read(chatProvider.notifier).setActiveModelPath(model.localPath!);
+      }
+    });
 
     return MaterialApp(
       title: AppConstants.appName,
@@ -33,11 +42,11 @@ class OfflineChatApp extends ConsumerWidget {
       themeMode: isDarkMode ? ThemeMode.dark : ThemeMode.light,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      home: downloadState.isCheckingModel
+      home: modelState.isInitializing
           ? const SplashScreen()
-          : downloadState.isModelReady
-              ? const ChatScreen()
-              : const DownloadScreen(),
+          : modelState.activeModel == null
+              ? const ModelSelectionScreen()
+              : const ChatScreen(),
     );
   }
 }
